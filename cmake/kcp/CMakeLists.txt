@@ -15,7 +15,7 @@ endif()
 add_library(kcp STATIC "${PANS_KCP_SOURCE_DIR}/ikcp.c")
 add_library(kcp::kcp ALIAS kcp)
 
-target_include_directories(kcp PUBLIC
+target_include_directories(kcp PUBLIC#woinc
     $<BUILD_INTERFACE:${PANS_KCP_SOURCE_DIR}>
     $<INSTALL_INTERFACE:${CMAKE_INSTALL_INCLUDEDIR}>
 )
