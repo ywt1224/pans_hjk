@@ -20,3 +20,5 @@ bin-release/
 build
 bin
 lib
+[Bb]uild
+third_party/output
