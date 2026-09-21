@@ -2,8 +2,8 @@
 #define PANS_INCLUDE_PANS_MACROS_H
 
 #include <cassert>
-#include <cstdint>
-#include <iostream>
+#include <pans/logger/log.h>
+#include <pans/utils/system_utils.h>
 
 //这里是定义宏函数，为什么要是这种写法和普通函数作用域的不同？
 //o,我知道了，我们定义宏函数的用法之前就是写成一行，
@@ -14,17 +14,17 @@
         std::cerr << __FILE__ << ":"\
                   << __LINE__ <<" ASSERT  FAILED: "\
                   << #x\
-                  << "\nStacktrace: to do \n"; \
+                  << "\nStacktrace:\n" << pans::GetBacktrace(); \
         assert(x);\
     }
 
 #define PANS_ASSERT2(x,w) \
-    if(!(x))\
+    if(!(x)) [[unlikely]]\
     {\
         std::cerr << __FILE__ << ":"\
                   << __LINE__ << " Assert "\
                   << #x << " failed. ["   \
-                  << w  << "].\nStacktrace: to do \n";    \
+                  << w  << "].\nStacktrace:\n" << pans::GetBacktrace(); \
         assert(x);\
     }
 
@@ -81,7 +81,7 @@
     {\
         PANS_ASSERT2(x,info);\
         continue;\
-    }
+    }else{}
 
 #define ASSERT_BREAK(x)\
     if(!(x)) [[unlikely]]{\
@@ -95,25 +95,5 @@
         break;\
     }else{}
 
-//宏变量后面的这是个啥
-#define INVALID64 (~0ULL)
-#define INVALID32 0xFFFFFFFF
-#define INVALID16 0xFFFF
-#define INVALID8   0xFF
-
-#define MAX_U8    0xFF
-#define MAX_U16   0xFFFF
-#define MAX_U32   0xFFFFFFFF
-#define MAX_U64   (~0ULL)
-
-//xia面这些就来自 <cstdint> 这个头文件
-using u8 = uint8_t;
-using s8 = int8_t;
-using u16 = uint16_t;
-using s16 = int16_t;
-using u32 = uint32_t;
-using s32 = int32_t;
-using u64 = uint64_t;
-using s64 = int64_t;
 
 #endif
