@@ -19,7 +19,7 @@
     }
 
 #define PANS_ASSERT2(x,w) \
-    if(!(x))\
+    if(!(x)) [[unlikely]]\
     {\
         std::cerr << __FILE__ << ":"\
                   << __LINE__ << " Assert "\
@@ -81,7 +81,7 @@
     {\
         PANS_ASSERT2(x,info);\
         continue;\
-    }
+    }else{}
 
 #define ASSERT_BREAK(x)\
     if(!(x)) [[unlikely]]{\
