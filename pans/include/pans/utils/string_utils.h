@@ -36,6 +36,20 @@ public:
      */
     [[nodiscard]] static std::wstring StringToWString(std::string_view text) noexcept;
     
+    inline static constexpr std::string_view ASCII_WHITESPACE{" \t\n\r\f\v"};
+    //为什么要实现这样的重载呢，而且第一个实际上就是调用第二个完成的
+    [[nodiscard]] static std::string Trim(const std::string& text, std::string_view delimiters = ASCII_WHITESPACE);
+    //是为了提供给外部不同的生命周期使用吗，但是这样有什么实际应用场景呢
+    [[nodiscard]] static std::string_view Trim(std::string_view text, std::string_view delimiters = ASCII_WHITESPACE) noexcept;
+
+    [[nodiscard]] static std::string TrimLeft(const std::string& text, std::string_view delimiters = ASCII_WHITESPACE);
+
+    [[nodiscard]] static std::string_view TrimLeft(std::string_view text, std::string_view delimiters = ASCII_WHITESPACE) noexcept;
+    
+    [[nodiscard]] static std::string TrimRight(const std::string& text, std::string_view delimiters = ASCII_WHITESPACE);
+
+    [[nodiscard]] static std::string_view TrimRight(std::string_view text, std::string_view delimiters = ASCII_WHITESPACE) noexcept;
+
 };
 
 }
