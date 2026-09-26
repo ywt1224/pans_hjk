@@ -22,3 +22,5 @@ bin
 lib
 [Bb]uild
 third_party/output
+
+.vscode
