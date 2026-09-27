@@ -109,7 +109,7 @@ public:
         {
             bool value = false;
             const std::string& text = detail::ScalarText(node,type_name);
-            if(!detail::ParseBool(text,value);)// 一切都是从这个函数为中心出发引申出来的
+            if(!detail::ParseBool(text,value))// 一切都是从这个函数为中心出发引申出来的
             {
                 detail::ThrowConvertError(type_name,"无法解析为布尔值", text);
             }
