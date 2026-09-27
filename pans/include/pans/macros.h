@@ -11,20 +11,14 @@
 #define PANS_ASSERT(x) \
     if(!(x)) [[unlikely]]\
     { \
-        std::cerr << __FILE__ << ":"\
-                  << __LINE__ <<" ASSERT  FAILED: "\
-                  << #x\
-                  << "\nStacktrace:\n" << pans::GetBacktrace(); \
+        PANS_LOG_FATAL(PANS_LOG_ROOT()) << "Assert failed: " << #x << "\nStacktrace:\n" << pans::GetBacktrace(); \
         assert(x);\
     }
 
 #define PANS_ASSERT2(x,w) \
     if(!(x)) [[unlikely]]\
     {\
-        std::cerr << __FILE__ << ":"\
-                  << __LINE__ << " Assert "\
-                  << #x << " failed. ["   \
-                  << w  << "].\nStacktrace:\n" << pans::GetBacktrace(); \
+        PANS_LOG_FATAL(PANS_LOG_ROOT()) << "Assert " << #x << " failed. [" << w << "].\nStacktrace:\n" << pans::GetBacktrace();\
         assert(x);\
     }
 
