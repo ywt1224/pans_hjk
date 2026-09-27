@@ -84,7 +84,7 @@ requires std::is_arithmetic_v<T> && (!std::is_same_v<std::remove_cv_t<T>, bool>)
 
 template <typename T>
 concept YamlDecodable = requires(const YAML::Node& node, T& out)
-{
+{// 这两个concept是干啥
     { YAML::convert<T>::decode(node, out) } -> std::convertible_to<bool>;
 };
 
@@ -95,6 +95,74 @@ concept YamlEncodable = requires(const T& value)
 };
 
 }//namespace pans::detail
+
+// 这个模板类就是给外部进行类型和 YAML::Node 双向转换的
+// 模板参数需要外部指定，比如 ConfigConvert<int>::FromNode(node) 这样的用法 
+template <typename T>
+class ConfigConvert
+{
+public:
+    [[nodiscard]] static T FromNode(const YAML::Node& node)
+    {
+        constexpr std::string_view type_name = TypeName<T>();
+        if constexpr (std::is_same_v<T,bool>)
+        {
+            bool value = false;
+            const std::string& text = detail::ScalarText(node,type_name);
+            if(!detail::ParseBool(text,value);)// 一切都是从这个函数为中心出发引申出来的
+            {
+                detail::ThrowConvertError(type_name,"无法解析为布尔值", text);
+            }
+            return value;
+        }
+        else if constexpr (std::is_same_v<T,std::string>)
+        {
+            return detail::ScalarText(node,type_name);
+        }
+        else if constexpr (std::is_arithmetic_v<T>)
+        {
+            return detail::ParseArithmetic<T>(detail::ScalarText(node,type_name),type_name);
+        }
+        else if constexpr (std::is_enum_v<T>)
+        {//解析枚举类型返回的是 Underlying 需要转换为 T
+            using Underlying = std::underlying_type_t<T>;
+            return static_cast<T>(detail::ParseArithmetic<Underlying>(detail::ScalarText(node,type_name),type_name));
+        }
+        else
+        {// 这就是一个保底分支，上面分支处理不了就到这里来
+            static_assert(detail::YamlDecodable<T>, "该类型需要特化 pans::ConfigConvert<T> 或 YAML::convert<T>");
+            T value{};
+            if(!node.IsDefined() || !YAML::convert<T>::decode(node, value))
+            {
+                detail::ThrowConvertError(type_name, "YAML::convert 解码失败");
+            }
+            return value;
+        }
+    }
+
+    //这个就是对称的向YAML::Node 转换了;数值类型的转换是支持的，其它的就是直接调用YAML::Node的构造函数
+    // 底层还是调用的 std::string 的 YAML::Node 类型的构造函数
+    [[nodiscard]] static YAML::Node ToNode(const T& value)
+    {
+        if constexpr (std::is_arithmetic_v<T> && !std::is_same_v<std::remove_cv_t<T>,bool>)
+        {// 数值但是非enum枚举类型
+            return detail::ArithmeticToNode(value);
+        }
+        else if constexpr (std::is_enum_v<T>)
+        {
+            return detail::ArithmeticToNode(static_cast<std::underlying_type_t<T>>(value));
+        }
+        else
+        {
+            static_assert(detail::YamlEncodable<T>, "该类型需要特化 pans::ConfigConvert<T> 或提供 YAML::convert<T>::encode");
+            return YAML::Node(value);
+        }
+    }
+};
+
+namespace detail{
+
+}// namespace detail
 
 }//namespace pans
 
