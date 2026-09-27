@@ -161,8 +161,129 @@ public:
 };
 
 namespace detail{
+//这两块requires又是在干啥
+template <typename C>
+concept BackEmplaceable = requires(C& container,typename C::value_type&& value)
+{
+    container.emplace_back(std::move(value));
+};
+
+template <typename C>
+concept Reservable = requires(C& container, std::size_t count)
+{
+    container.reserve(count);
+};
+
+// 这个就是实现序列容器与YAML::NodeType::Sequence 类型的 YAML::Node 之间的转换了
+template <typename Container>
+class SequenceConvert
+{
+public:
+    using value_type = typename Container::value_type;
+    [[nodiscard]] static Container FromNode(const YAML::Node& node)
+    {// 从序列类型的 YAML::Node 转成序列容器类型
+        if(!node.IsSequence())
+        {
+            ThrowConvertError(TypeName<Container>(), "期望 YAML 序列节点");
+        }
+
+        Container container;//后面的步骤就是遍历序列的YAML::Node;然后转成对应类型插入即可
+        if constexpr (Reservable<Container>)
+        {
+            container.reserve(node.size());
+        }
+        for(const YAML::Node& item : node)
+        {
+            if constexpr (BackEmplaceable<Container>)
+            {
+                container.emplace_back(ConfigConvert<value_type>::FromNode(item));
+            }
+            else
+            {
+                container.emplace(ConfigConvert<value_type>::FromNode(item));
+            }
+        }
+        return container;
+    } 
+
+    // 传进来一个序列容器，转成序列类型的 YAML::Node 
+    [[nodiscard]] static YAML::Node ToNode(const Container& container)
+    {
+        YAML::Node node(YAML::NodeType::Sequence);
+        for(const value_type& item : container)
+        {
+            node.push_back(ConfigConvert<value_type>::ToNode(item));
+        }
+        return node;
+    }
+};
+
+//这个就是对应的map容器类的转换，其实是一样的啦
+template <typename Map>
+class StringMapConvert
+{
+public:
+    using mapped_type = typename Map::mapped_type;
+
+    [[nodiscard]] static Map FromNode(const YAML::Node& node)
+    {
+        if(!node.IsMap())
+        {
+            ThrowConvertError(TypeName<Map>(), "期望 YAML 映射节点");
+        }
+        Map container;
+        if constexpr (Reservable<Map>)
+        {
+            container.reserve(node.size());
+        }
+        for(const auto& entry : node)
+        {
+            if(!entry.first.IsScalar())
+            {
+                ThrowConvertError(TypeName<Map>(), "映射的键必须是标量");
+            }
+            container.emplace(entry.first.Scalar(), ConfigConvert<mapped_type>::FromNode(entry.second));
+        }
+        return container;
+    }
+
+    [[nodiscard]] static YAML::Node ToNode(const Map& container)
+    {
+        YAML::Node node(YAML::NodeType::Map);
+        for(const auto& [key, value] : container)
+        {
+            node[key] = ConfigConvert<mapped_type>::ToNode(value);
+        }
+        return node;
+    }
+};
 
 }// namespace detail
+
+//对外暴露的是容器类型的偏特化，这个偏特化的写法还挺有意思，就是直接继承，然后会直接使用父类的同名实现对吗
+template <typename T, typename A>
+class ConfigConvert<std::vector<T, A>> : public detail::SequenceConvert<std::vector<T, A>>
+{};
+
+template <typename T, typename A>
+class ConfigConvert<std::list<T, A>> : public detail::SequenceConvert<std::list<T, A>>
+{};
+
+template <typename T, typename C, typename A>
+class ConfigConvert<std::set<T, C, A>> : public detail::SequenceConvert<std::set<T, C, A>>
+{};
+
+template <typename T, typename H, typename E, typename A>
+class ConfigConvert<std::unordered_set<T, H, E, A>> : public detail::SequenceConvert<std::unordered_set<T, H, E, A>>
+{};
+
+template <typename T, typename C, typename A>
+class ConfigConvert<std::map<std::string, T, C, A>> : public detail::StringMapConvert<std::map<std::string, T, C, A>>
+{};
+
+template <typename T, typename H, typename E, typename A>
+class ConfigConvert<std::unordered_map<std::string, T, H, E, A>> : public detail::StringMapConvert<std::unordered_map<std::string, T, H, E, A>>
+{};
 
 }//namespace pans
 
