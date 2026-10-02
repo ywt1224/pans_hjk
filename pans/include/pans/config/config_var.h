@@ -76,10 +76,10 @@ public:
 
     ~ConfigVar() override
     {
-        
+        clearListeners();
     }
 
-    [[nodiscard]] T getValue() const {*m_value.load(std::memory_order_acquire);}
+    [[nodiscard]] T getValue() const {return *m_value.load(std::memory_order_acquire);}
     [[nodiscard]] std::shared_ptr<const T> getSnapshot() const noexcept
     {
         return m_value.load(std::memory_order_acquire);
@@ -143,7 +143,7 @@ public:
         return id;
     }
 
-    void removeListener() override
+    void removeListener(ListenerId id) override
     {
         std::lock_guard<std::mutex> lock(m_listenersMutex);
         for (auto it = m_listeners.begin(); it != m_listeners.end(); it++)
