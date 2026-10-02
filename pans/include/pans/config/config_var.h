@@ -32,7 +32,6 @@ public:
     using ptr = std::shared_ptr<ConfigVarBase>;
 
     explicit ConfigVarBase(std::string name,std::string description = {});
-
     virtual ~ConfigVarBase();
 
     //禁止拷贝和移动构造和赋值
@@ -84,7 +83,7 @@ public:
     {
         return m_value.load(std::memory_order_acquire);
     }
-
+    //返回值的含义就是本次调用是否真正改变了配置值
     bool setValue(T value)//fromNode就是通过这个来实现的
     {   //如果传入的这个模板参数值，没有实现对应的移动构造呢，这个是不是就有问题
         auto new_value = std::make_shared<const T>(std::move(value));
@@ -96,7 +95,7 @@ public:
             {//我暂时还不知道这个，这个判断的返回是什么意思
                 if(*old_value == *new_value)
                 {//懒更新？但是这个返回值不会有误解吗，所以这里返回值的作用到底是什么含义呢
-                    return false;
+                    return false;//就是表示值未更新，提前返回，不需要通知监听器
                 }
             }//原子变量的这个load和store操作是啥意思，智能指针不是指向一个不可变对象吗，这是把整个智能指针换了吗
             m_value.store(new_value,std::memory_order_release);
