@@ -32,7 +32,7 @@ public://用父类指针存储所有的子类
         ConfigVarBase::ptr base = LookupOrCreate(name,TypeName<T>(),
             [&default_value,description](std::string normalized_name) -> ConfigVarBase::ptr
             {//这里只是传了一个Lambda表达式，具体怎么用，传什么样的参数，交给LookupOrCreate内部去做
-                return std::make_shared<ConfigVar<T>>(std::move())
+                return std::make_shared<ConfigVar<T>>(std::move(normalized_name), default_value, std::string(description));
             });
         if(!base)
         {

@@ -29,7 +29,7 @@
 
 namespace pans {
 
-void ListAllFile(std::vector<std::string>& files, std::string_view path, std::string_view suffix)
+void FSUtils::ListAllFile(std::vector<std::string>& files, std::string_view path, std::string_view suffix)
 {//核心就是通过比遍历 std::filesystem::recursive_directory_iterator(root, options)
     //然后取得想要的后缀，就加入到输出参数的vector里面，其它都是在为这个做准备
     if(path.empty())
