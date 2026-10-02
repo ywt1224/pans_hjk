@@ -46,6 +46,7 @@ public://用父类指针存储所有的子类
         return typed;
     }
 
+    //这两个接口的实现，就是直接去map里查找了，没有Create的过程，然后就是返回值不同
     [[nodiscard]] static ConfigVarBase::ptr LookupBase(std::string_view name);
 
     template <typename T>
@@ -53,7 +54,7 @@ public://用父类指针存储所有的子类
     {
         return std::dynamic_pointer_cast<ConfigVar<T>>(LookupBase(name));
     }
-    
+
     static void LoadFromYaml(const YAML::Node& root);
     static void LoadFromConfDir(std::string_view path, bool force = false);
     static void Visit(const VisitFn& callback);
