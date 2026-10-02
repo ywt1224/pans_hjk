@@ -15,7 +15,7 @@ namespace pans{
 using ListenerId = u64;
 
 namespace detail{
-
+// 这个函数只是实现日志打印，抛异常也交给，调用函数处，自行添加
 PANS_API void ReportConfigError(std::string_view operation,std::string_view name,std::string_view type_name,std::string_view reason);
 //线程安全的获取监听器名称
 [[nodiscard]] PANS_API ListenerId NextListenerId() noexcept;
