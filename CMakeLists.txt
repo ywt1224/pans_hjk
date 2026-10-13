@@ -38,6 +38,9 @@ include(cmake/pansOptions.cmake)
 include(cmake/pansDependencies.cmake)#加入子模块的编译以及输出文件相对路径的解决办法
 include(cmake/functions.cmake)
 
+# 触发cmake/boost-context下的编译方式
+add_subdirectory(cmake/boost-context)
+
 #触发pans目录下的 CMakeLists.txt 的编译方式
 add_subdirectory(pans)
 if(PANS_BUILD_TESTS)
