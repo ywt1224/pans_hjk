@@ -55,8 +55,8 @@ public:
         bool guardPage = true;
     };
 
-    explicit Fiber(Callback callback);// 这个实际上就是构造ctx::fiber的需要，哎，这个和ctx::fiber构造需要的函数还不一样，可能是别的作用？
-    Fiber(Callback callback, Options options);
+    explicit Fiber(Callback callback);//实际上是调用下面的这个重载, 这个callback反正还要再包一层才能真正用到 ctx::fiber 的构造里面
+    Fiber(Callback callback, Options options);//在这里的构造里调用 initializeContext 完成初始化
     ~Fiber() noexcept;
 
     Fiber(const Fiber&) = delete;
@@ -82,7 +82,7 @@ public:
     [[nodiscard]] static ptr GetThis();
     [[nodiscard]] static u64 GetFiberId() noexcept;
     [[nodiscard]] static u64 TotalFibers() noexcept;
-    
+
     static void YieldToReady();
     static void YieldToHold(WaitReason reason = WaitReason::External);
 
@@ -90,8 +90,8 @@ public:
     [[nodiscard]] static std::string_view WaitReasonName(WaitReason reason) noexcept;
 
 private:
-    void initializeContext(Callback callback);
-    void run();
+    void initializeContext(Callback callback);// 要能看懂这个函数就要去看boost::context::fiber的构造要求
+    void run();// 这个用在了 初始化ctx::fiber里需要的那个函数，应该是要和callback配合起来的
     void yield(State target, WaitReason reason);
 
 private:
