@@ -25,7 +25,7 @@ class CurrentFiberGuard final
 public:// 新传入的是当前Fiber，m_previous 可不就是当前的嘛
     explicit CurrentFiberGuard(Fiber* current) noexcept
         : m_previous(g_currentFiber)
-    {g_currentFiber = current;}//这就只是做一个
+    {g_currentFiber = current;}//这就只是做一个赋值
     
     ~CurrentFiberGuard() noexcept
     {
@@ -150,8 +150,8 @@ Fiber::State Fiber::resume()
         state = State::READY;
     }
     
-    if (state != State::READY)
-    {
+    if (state != State::READY)// 确实，这个逻辑只有第一次和本身就是READY的fiber才能进入
+    {// 其实构造之后的第一次 resume 也是会变为 READY 状态
         throw std::logic_error("only INIT or READY fiber can be resumed");
     }
     
@@ -175,8 +175,8 @@ Fiber::State Fiber::resume()
     m_impl->parked.store(false, std::memory_order_relaxed);
     try
     {
-        CurrentFiberGuard current_guard(this);
-        m_impl->context = std::move(m_impl->context).resume();
+        CurrentFiberGuard current_guard(this);// 修改线程局部变量的 Fiber 为 this，执行完就析构了，恢复原状态，牛逼啊
+        m_impl->context = std::move(m_impl->context).resume();// 真正调用执行，就是在构造里包装的那个entry
     }
     catch (...)
     {
