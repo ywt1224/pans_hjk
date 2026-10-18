@@ -105,14 +105,14 @@ void Fiber::initializeContext(Callback callback)
     // 这个函数就是 ctx::fiber 的构造需要的函数
     auto entry = [this](boost::context::fiber&& caller) -> boost::context::fiber
     {// 捕获的调用者的上下文就传给 caller
-        m_impl->caller = std::move(caller);// 保存传入的调用者的上下文
-        run();// 这个感觉是要
-        return std::move(m_impl->caller);// 这个的作用到底是签名要求，还是用来释放new_context的就看run的逻辑了
+        m_impl->caller = std::move(caller);// 保存传入的调用者的上下文，就只是起到一个暂存的作用，除了最后返回没其他作用
+        run();// 最后的返回值含义就是当前fiber终止后，控制权移交到这个fiber
+        return std::move(m_impl->caller);// 是签名要求，an fiber to which the execution control is transferred after termination of the current fiber.
     };
 
     boost::context::fiber new_context;
     if (m_impl->options.guardPage)
-    {// 这个 new_context 就是拥有的 需要跳转的fiber 了
+    {// 这个 new_context 就是拥有的 需要跳转的fiber 了，等待后续通过 std::move(m_impl->context).resume() 开始执行
         new_context = boost::context::fiber(std::allocator_arg, 
                                     boost::context::protected_fixedsize_stack(m_impl->options.stackSize),
                                     std::move(entry));
@@ -129,13 +129,273 @@ void Fiber::initializeContext(Callback callback)
         m_impl->exception = nullptr;//为啥加锁呢
     }
 
-    m_impl->callback = std::move(callback);//这个就是给run函数用的了
-    m_impl->caller = {};// 协程已经运行完，直接重置，
-    m_impl->context = std::move(new_context);
+    m_impl->callback = std::move(callback);//这个就是给run函数用的了，之前捕获了this指针嘛
+    m_impl->caller = {};// 
+    m_impl->context = std::move(new_context);// 下面这些语句就是初始状态机了
     m_impl->waitReason.store(WaitReason::None, std::memory_order_relaxed);
     m_impl->parked.store(true, std::memory_order_relaxed);
     m_impl->suspendState.store(State::INIT, std::memory_order_relaxed);
     m_impl->state.store(State::INIT, std::memory_order_release);
 }
 
-}// namespace pans
+Fiber::State Fiber::resume()
+{
+    State state = m_impl->state.load(std::memory_order_acquire);
+    if (state == State::INIT)// 从构造后第一次恢复
+    {// 构造后的第一次 resume 就变为READY状态
+        if (!m_impl->state.compare_exchange_strong(state, State::READY, std::memory_order_acq_rel, std::memory_order_acquire))
+        {
+            throw std::logic_error("fiber state changed concurrently while becoming ready");
+        }
+        state = State::READY;
+    }
+    
+    if (state != State::READY)
+    {
+        throw std::logic_error("only INIT or READY fiber can be resumed");
+    }
+    
+    if (!m_impl->state.compare_exchange_strong(state, State::EXEC, std::memory_order_acq_rel, std::memory_order_acquire))
+    {
+        throw std::logic_error("fiber was resumed concurrently");
+    }
+    
+    while (!m_impl->parked.load(std::memory_order_acquire))
+    {
+        m_impl->parked.wait(false, std::memory_order_acquire);
+    }
+    
+    if (!m_impl->context)
+    {
+        m_impl->suspendState.store(State::EXCEPT, std::memory_order_relaxed);
+        m_impl->state.store(State::EXCEPT, std::memory_order_release);
+        throw std::logic_error("fiber has no resumable Boost.Context state");
+    }
+
+    m_impl->parked.store(false, std::memory_order_relaxed);
+    try
+    {
+        CurrentFiberGuard current_guard(this);
+        m_impl->context = std::move(m_impl->context).resume();
+    }
+    catch (...)
+    {
+        if(m_impl->state.load(std::memory_order_acquire) == State::EXEC)
+        {
+            {
+                std::lock_guard lock(m_impl->exceptionMutex);
+                m_impl->exception = std::current_exception();
+            }
+            m_impl->suspendState.store(State::EXCEPT, std::memory_order_relaxed);
+            m_impl->state.store(State::EXCEPT, std::memory_order_release);
+        }
+        m_impl->parked.store(true, std::memory_order_release);
+        m_impl->parked.notify_all();
+        throw;
+    }
+    const State suspend_state = m_impl->suspendState.load(std::memory_order_acquire);
+    m_impl->parked.store(true, std::memory_order_release);
+    m_impl->parked.notify_all();
+    return suspend_state;
+}
+
+void Fiber::yield(State target, WaitReason reason)
+{
+    m_impl->waitReason.store(reason, std::memory_order_relaxed);
+    State expected = State::EXEC;
+    if(!m_impl->state.compare_exchange_strong(expected, target, std::memory_order_acq_rel, std::memory_order_acquire))
+    {
+        m_impl->waitReason.store(WaitReason::None, std::memory_order_relaxed);
+        throw std::logic_error("only running fiber can yield");
+    }
+    m_impl->suspendState.store(target, std::memory_order_release);
+    if(!m_impl->caller)
+    {
+        m_impl->state.store(State::EXCEPT, std::memory_order_release);
+        throw std::logic_error("fiber has no caller context to yield to");
+    }
+    m_impl->caller = std::move(m_impl->caller).resume();
+}
+
+void Fiber::reset(Callback callback)
+{
+    const State state = m_impl->state.load(std::memory_order_acquire);
+    if(state != State::TERM && state != State::EXCEPT)
+    {
+        throw std::logic_error("fiber can only be reset after TERM or EXCEPT");
+    }
+    if(g_currentFiber == this)
+    {
+        throw std::logic_error("running fiber cannot reset itself");
+    }
+    initializeContext(std::move(callback));
+}
+
+bool Fiber::wake() noexcept
+{
+    if(m_impl->state.load(std::memory_order_acquire) != State::WAITING)
+    {
+        return false;
+    }
+    m_impl->waitReason.store(WaitReason::None, std::memory_order_relaxed);
+    State expected = State::WAITING;
+    if(!m_impl->state.compare_exchange_strong(expected, State::READY, std::memory_order_release, std::memory_order_relaxed))
+    {
+        return false;
+    }
+    return true;
+}
+
+u64 Fiber::getId() const noexcept
+{
+    return m_impl->id;
+}
+
+Fiber::State Fiber::getState() const noexcept
+{
+    return m_impl->state.load(std::memory_order_acquire);
+}
+
+Fiber::WaitReason Fiber::getWaitReason() const noexcept
+{
+    return m_impl->waitReason.load(std::memory_order_acquire);
+}
+
+std::size_t Fiber::getStackSize() const noexcept
+{
+    return m_impl->options.stackSize;
+}
+
+bool Fiber::hasGuardPage() const noexcept
+{
+    return m_impl->options.guardPage;
+}
+
+std::exception_ptr Fiber::getException() const noexcept
+{
+    std::lock_guard lock(m_impl->exceptionMutex);
+    return m_impl->exception;
+}
+
+void Fiber::rethrowIfFailed() const
+{
+    if(const std::exception_ptr exception = getException())
+    {
+        std::rethrow_exception(exception);
+    }
+}
+
+Fiber* Fiber::Current() noexcept
+{
+    return g_currentFiber;
+}
+
+Fiber::ptr Fiber::GetThis()
+{
+    Fiber* current = Current();
+    if(current == nullptr)
+    {
+        return nullptr;
+    }
+    ptr owner = current->weak_from_this().lock();
+    if(!owner)
+    {
+        throw std::logic_error("current fiber is not owned by std::shared_ptr");
+    }
+    return owner;
+}
+
+u64 Fiber::GetFiberId() noexcept
+{
+    return g_currentFiber == nullptr ? 0 : g_currentFiber->getId();
+}
+
+u64 Fiber::TotalFibers() noexcept
+{
+    return g_fiberCount.load(std::memory_order_relaxed);
+}
+
+void Fiber::YieldToReady()
+{
+    if(g_currentFiber == nullptr)
+    {
+        throw std::logic_error("YieldToReady must be called inside a fiber");
+    }
+    g_currentFiber->yield(State::READY, WaitReason::None);
+}
+
+void Fiber::YieldToHold(WaitReason reason)
+{
+    if(g_currentFiber == nullptr)
+    {
+        throw std::logic_error("YieldToHold must be called inside a fiber");
+    }
+    if(reason == WaitReason::None)
+    {
+        throw std::invalid_argument("waiting fiber requires a wait reason");
+    }
+    g_currentFiber->yield(State::WAITING, reason);
+}
+
+void Fiber::run()
+{
+    try
+    {
+        m_impl->callback();
+        m_impl->callback = nullptr;
+        m_impl->waitReason.store(WaitReason::None, std::memory_order_relaxed);
+        m_impl->suspendState.store(State::TERM, std::memory_order_relaxed);
+        m_impl->state.store(State::TERM, std::memory_order_release);
+    }
+    catch (const boost::context::detail::forced_unwind&)
+    {
+        throw;
+    }
+    catch (...)
+    {
+        {
+            std::lock_guard lock(m_impl->exceptionMutex);
+            m_impl->exception = std::current_exception();
+        }
+        m_impl->callback = nullptr;
+        m_impl->waitReason.store(WaitReason::None, std::memory_order_relaxed);
+        m_impl->suspendState.store(State::EXCEPT, std::memory_order_relaxed);
+        m_impl->state.store(State::EXCEPT, std::memory_order_release);
+    }
+}
+
+std::string_view Fiber::StateName(State state) noexcept
+{
+    switch (state)
+    {
+#define XX(name) case State::name: return #name;
+        XX(INIT)
+        XX(READY)
+        XX(EXEC)
+        XX(WAITING)
+        XX(TERM)
+        XX(EXCEPT)
+#undef XX
+    }
+    return "UNKNOWN";
+}
+
+std::string_view Fiber::WaitReasonName(WaitReason reason) noexcept
+{
+    switch (reason)
+    {
+    case WaitReason::None:
+        return "NONE";
+    case WaitReason::IO:
+        return "IO";
+    case WaitReason::Timer:
+        return "TIMER";
+    case WaitReason::Semaphore:
+        return "SEMAPHORE";
+    case WaitReason::External:
+        return "EXTERNAL";
+    }
+    return "UNKNOWN";
+}
+
+} // namespace pans
