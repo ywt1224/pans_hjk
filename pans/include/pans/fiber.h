@@ -76,6 +76,13 @@ public:
     [[nodiscard]] bool hasGuardPage() const noexcept;
     [[nodiscard]] std::exception_ptr getException() const noexcept;
 
+    void rethrowIfFailed() const;
+
+    [[nodiscard]] static Fiber* Current() noexcept;
+    [[nodiscard]] static ptr GetThis();
+    [[nodiscard]] static u64 GetFiberId() noexcept;
+    [[nodiscard]] static u64 TotalFibers() noexcept;
+    
     static void YieldToReady();
     static void YieldToHold(WaitReason reason = WaitReason::External);
 
