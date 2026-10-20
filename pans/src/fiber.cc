@@ -161,7 +161,7 @@ Fiber::State Fiber::resume()
     }
     
     while (!m_impl->parked.load(std::memory_order_acquire))
-    {
+    {// 首次调用时不会等待，这个作用大概就是防止其它线程，对同一个m_impl->context的读写吧，你只能等待其中一个离开resume
         m_impl->parked.wait(false, std::memory_order_acquire);
     }
     
@@ -172,7 +172,7 @@ Fiber::State Fiber::resume()
         throw std::logic_error("fiber has no resumable Boost.Context state");
     }
 
-    m_impl->parked.store(false, std::memory_order_relaxed);
+    m_impl->parked.store(false, std::memory_order_relaxed);// 第一次调用之后，就变false，就只有这一处会发生变化
     try
     {
         CurrentFiberGuard current_guard(this);// 修改线程局部变量的 Fiber 为 this，执行完就析构了，恢复原状态，牛逼啊
@@ -196,7 +196,7 @@ Fiber::State Fiber::resume()
     const State suspend_state = m_impl->suspendState.load(std::memory_order_acquire);
     m_impl->parked.store(true, std::memory_order_release);
     m_impl->parked.notify_all();
-    return suspend_state;
+    return suspend_state;// 如果顺利执行完协程的话，返回的就是term，代表协程结束
 }
 
 void Fiber::yield(State target, WaitReason reason)
@@ -341,10 +341,10 @@ void Fiber::run()
 {
     try
     {
-        m_impl->callback();
+        m_impl->callback();// 调用真正的需要执行的函数体
         m_impl->callback = nullptr;
         m_impl->waitReason.store(WaitReason::None, std::memory_order_relaxed);
-        m_impl->suspendState.store(State::TERM, std::memory_order_relaxed);
+        m_impl->suspendState.store(State::TERM, std::memory_order_relaxed);// 终止状态，因为当前这个协程已经执行完了
         m_impl->state.store(State::TERM, std::memory_order_release);
     }
     catch (const boost::context::detail::forced_unwind&)
