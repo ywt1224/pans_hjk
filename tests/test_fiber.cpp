@@ -5,6 +5,7 @@
 #include <string>
 #include <thread>
 #include <vector>
+#include <iostream>
 
 #include <pans/fiber.h>
 #include <pans/macros.h>
@@ -202,7 +203,7 @@ void TestFiber7()
 void TestFiber8()
 {
     for (int i = 0; i < 2000; i++)
-    {
+    {// 实际上可以打印一下线程id，测试前后执行的线程是不同
         std::atomic<bool> entered   {false};
         std::atomic<bool> completed {false};
         auto fiber = std::make_shared<pans::Fiber>([&](){
