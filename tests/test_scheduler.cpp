@@ -80,10 +80,10 @@ void TestFunc1()
     Check(g_functionCounter.load(std::memory_order_relaxed) == 1,"legacy function-pointer task did not execute");
 }
 
+}// namespace
+
 int main()
 {
     TestFunc1();
     return EXIT_SUCCESS;
 }
-
-}// namespace 
