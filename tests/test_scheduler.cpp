@@ -109,6 +109,47 @@ void TestFunc2()
     Check(fiber->getState() == pans::Fiber::State::TERM, "resumed fiber did not terminate");
 }
 
+void TestFunc3()
+{
+    pans::Scheduler scheduler(2, false, "main");
+    scheduler.start();
+    std::promise<pans::Scheduler::ThreadId> selected_thread;
+    auto selected_thread_future = selected_thread.get_future();// 这里就只是获取一下抢到这个任务的线程id，然后让后续任务，指定这个ID
+    scheduler.addTask([&selected_thread]() { selected_thread.set_value(pans::GetThreadId()); });
+    WaitReady(selected_thread_future, "could not discover a scheduler worker thread");
+
+    const pans::Scheduler::ThreadId thread_id = selected_thread_future.get();
+    constexpr int TASK_COUNT = 32;
+    std::atomic<int> completed{0};
+    std::promise<void> all_done;
+    auto all_done_future = all_done.get_future();
+
+    for (int index = 0; index < TASK_COUNT; index++)
+    {// 重复32次投递指定同一ID的任务
+        scheduler.addTask([&]() {// 指定ID的任务，任务体就是 判断是否是指定的线程ID
+            Check(pans::GetThreadId() == thread_id,"thread-affine task ran on the wrong worker");
+            if (completed.fetch_add(1, std::memory_order_acq_rel) + 1 == TASK_COUNT)
+            {
+                all_done.set_value();// 这个就是
+            }
+        },
+        thread_id);
+    }// 五秒内，任务要执行完
+    WaitReady(all_done_future, "thread-affine tasks timed out");
+    scheduler.stop();
+    std::promise<void> restarted;
+    auto restarted_future = restarted.get_future();
+    scheduler.start();
+    scheduler.addTask([&restarted]() { restarted.set_value(); });
+    WaitReady(restarted_future,"restarted scheduler did not execute tasks");
+    scheduler.stop();
+}
+
+void TestFunc4()
+{
+
+}
+
 void TestFunc5()
 {
     pans::Scheduler scheduler(1, true, "caller");
@@ -121,7 +162,7 @@ void TestFunc5()
     Check(pans::Scheduler::GetMainFiber() != nullptr,"caller scheduler did not expose its root fiber");
     scheduler.start();// 这里还是只开启了，但是实际上不会有任何动作，因为不需要创建worker线程
     scheduler.addTask(callbacks.begin(), callbacks.end());
-    std::cout << "start";
+    std::cout << "start" << std::endl;
     scheduler.stop();// 到这里才会驱动构造线程的Fiber去消费任务
     Check(executions.load(std::memory_order_relaxed) == 2,"exception stopped caller scheduler task draining");
 }
@@ -132,6 +173,8 @@ int main()
 {
     TestFunc1();
     TestFunc2();
+    TestFunc3();
+    TestFunc4();
     TestFunc5();
     return EXIT_SUCCESS;
 }
