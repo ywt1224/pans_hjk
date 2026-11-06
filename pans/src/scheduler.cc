@@ -96,7 +96,7 @@ void Scheduler::start()
     {// 被停机（协程走到term状态）或者抛异常都可以通过start重新启动
         const Fiber::State state = m_rootFiber->getState();
         if (state == Fiber::State::TERM || state == Fiber::State::EXCEPT)
-        {
+        {// 这个分支其实是做的非第一次start的准备
             m_rootFiber->reset([this]() { run(); });
         }
         else if (state != Fiber::State::INIT)
