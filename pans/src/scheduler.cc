@@ -503,8 +503,8 @@ void Scheduler::switchTo(ThreadId thread_id)
     {
         throw std::logic_error("Scheduler::switchTo must be called inside a Fiber");
     }
-    addTask(current, thread_id);
-    Fiber::YieldToHold(Fiber::WaitReason::External);
+    addTask(current, thread_id);// 这个调用的是目标Fiber的投递任务
+    Fiber::YieldToHold(Fiber::WaitReason::External);// 挂起当前线程真正运行的Fiber，对应的就是
 }
 
 std::ostream& Scheduler::dump(std::ostream& output) const

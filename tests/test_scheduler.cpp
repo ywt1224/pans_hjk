@@ -68,11 +68,11 @@ void TestFunc1()
             if (step != 2)
             {
                 pans::Fiber::YieldToReady();
-                std::cout << "final: " << std::this_thread::get_id() << std::endl;
+                // std::cout << "final: " << std::this_thread::get_id() << std::endl;
             }// 任务转成Ready状态，会切回run的主逻辑，并重新投递到任务队列当中，让其它的线程执行
         }
         fiber_done.set_value();// 最后这个任务会入队三次，然后结束设置promise，外界通过future获取结果，就是下面的第一个处理
-        std::cout << std::this_thread::get_id() << std::endl;
+        // std::cout << std::this_thread::get_id() << std::endl;
     });
     WaitReady(fiber_done_future,"READY fiber was not rescheduled");// 投递完任务会阻塞在这里
     scheduler.stop();
@@ -147,7 +147,31 @@ void TestFunc3()
 
 void TestFunc4()
 {
-
+    pans::Scheduler first(1, false, "first");
+    pans::Scheduler second(1, false, "second");
+    std::promise<void> finished;
+    auto finished_future = finished.get_future();
+    std::atomic<u64> first_thread{0};
+    std::atomic<u64> second_thread{0};
+    std::atomic<u64> returned_thread{0};
+    first.start();
+    second.start();// 这个任务对于first而言，就是一个返回WAITING的任务，然后会把没执行完的上下文作为任务投递到second调度器的worker里
+    first.addTask([&]() {// first 的worker线程开始run，就会对t_scheduler赋值
+        first_thread.store(pans::GetThreadId(), std::memory_order_relaxed);
+        {// 因为刚开始这里还是在first的worker里面嘛，所以switcher设置caller的时候，就可以通过t_scheduler直接设置
+            pans::SchedulerSwitcher switcher(&second);// 因为run里resume任务协程时，会设置g_currentFiber，所以可以直接把这个作为任务，投递到目标调度器的任务队列上，然后挂起这个worker的任务协程，切换回worker的run主循环
+            Check(pans::Scheduler::GetThis() == & second, "SchedulerSwitcher did not enter target scheduler");
+            second_thread.store(pans::GetThreadId(), std::memory_order_relaxed);
+        }// second的worker执行的是上面的后两行，这里切换器析构，把未执行的任务Fiber通过second的worker线程的g_currentFiber投递回first的任务队列
+        Check(pans::Scheduler::GetThis() == &first, "SchedulerSwitcher did not return to source scheduler");
+        returned_thread.store(pans::GetThreadId(), std::memory_order_relaxed);
+        finished.set_value();// 这上面三行就都是在first的worker里面执行的了
+    });
+    WaitReady(finished_future, "SchedulerSwitcher migration timed out");
+    first.stop();
+    second.stop();
+    Check(first_thread.load(std::memory_order_relaxed) != second_thread.load(std::memory_order_relaxed), "fiber did not migrate to the second scheduler");
+    Check(first_thread.load(std::memory_order_relaxed) == returned_thread.load(std::memory_order_relaxed), "fiber did not return to the first scheduler thread");
 }
 
 void TestFunc5()
@@ -162,7 +186,7 @@ void TestFunc5()
     Check(pans::Scheduler::GetMainFiber() != nullptr,"caller scheduler did not expose its root fiber");
     scheduler.start();// 这里还是只开启了，但是实际上不会有任何动作，因为不需要创建worker线程
     scheduler.addTask(callbacks.begin(), callbacks.end());
-    std::cout << "start" << std::endl;
+    // std::cout << "start" << std::endl;
     scheduler.stop();// 到这里才会驱动构造线程的Fiber去消费任务
     Check(executions.load(std::memory_order_relaxed) == 2,"exception stopped caller scheduler task draining");
 }
