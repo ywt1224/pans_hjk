@@ -170,6 +170,7 @@ void TestFunc4()
     WaitReady(finished_future, "SchedulerSwitcher migration timed out");
     first.stop();
     second.stop();
+    std::cout << first_thread << ' ' << second_thread << ' ' << returned_thread << std::endl;  
     Check(first_thread.load(std::memory_order_relaxed) != second_thread.load(std::memory_order_relaxed), "fiber did not migrate to the second scheduler");
     Check(first_thread.load(std::memory_order_relaxed) == returned_thread.load(std::memory_order_relaxed), "fiber did not return to the first scheduler thread");
 }

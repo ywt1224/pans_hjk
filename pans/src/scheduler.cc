@@ -498,7 +498,7 @@ void Scheduler::switchTo(ThreadId thread_id)
     {
         return;
     }
-    Fiber::ptr current = Fiber::GetThis();
+    Fiber::ptr current = Fiber::GetThis();// 当前还是在源调度器的worker当中，所以返回的是源worker中的任务，也就是期望投递的
     if(!current)
     {
         throw std::logic_error("Scheduler::switchTo must be called inside a Fiber");
