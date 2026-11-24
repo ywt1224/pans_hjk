@@ -206,6 +206,67 @@ struct IOManager::Impl
             LOG_ERROR << "could not dispatch IO event: unknown error";
         }
     }
+
+    static_assert(static_cast<u32>(Event::READ) == static_cast<u32>(EPOLLIN));
+    static_assert(static_cast<u32>(Event::WRITE) == static_cast<u32>(EPOLLOUT));
+    void processReadyEvent(const epoll_event& event)
+    {// 感觉这个函数就是用在从epoll_wait返回之后的对对应epoll_event的处理，就是和dispatch配合起来去对触发事件的fd进行响应
+        const u64 token = event.data.u64;
+        if (token == WAKE_TOKEN)
+        {// 这里就是如果是wake_fd，则尝试从wake_fd中读出数据，然后就直接返回，因为本来也就是一个唤醒的作用
+            u64 value = 0;
+            while (::read(m_wakeFd, &value, sizeof(value)) < 0 && errno == EINTR)
+            {}
+            return;
+        }// 下面就是开始根据从wait返回的epoll_event找到对应的处理函数，并调用了
+        FdContext* context = findContext(static_cast<int>(static_cast<u32>(token)));
+        if (context == nullptr)
+        {
+            return;
+        }
+        EventContext read_context;
+        EventContext write_context;
+        std::size_t triggered = 0;
+        {// 下面就是从触发的epoll_event的token找到对应的事件进行调用，实际就只是看触发了读还是写，然后就dispatch对应的EventContext
+            std::lock_guard lock(context->mutex);
+            if (context->generation != static_cast<u32>(token >> 32U) || context->events == 0U)
+            {// 如果版本号不对，或者不关注任何事件，那就直接丢弃对这个epoll_event的处理，直接返回
+                return;
+            }// 下面就是根据实际触发的事件类型，重新注册到epoll_fd之上，然后拿走对应类型的EventContext去dispatch处理
+            u32 ready_bits = event.events;
+            if (ready_bits & (EPOLLERR | EPOLLHUP))
+            {// 然后就是这一块的逻辑，得去清理一下，就是这些位操作，到底是做了什么动作
+                ready_bits |= EPOLLET | ((EPOLLIN | EPOLLOUT) & context->events);// 到这里context->events不可能为0，所以一定会给ERR包装上关心的事件
+            }
+            u32 ready = ready_bits & (EPOLLIN | EPOLLOUT) & context->events;// 得到读写类型和注册类型的交集
+            if (ready == 0U)// 内核返回的事件类型都不是我们在context中注册关心的
+            {// 这个情况就直接返回
+                return;
+            }
+            const u32 registered = context->events;// 实际注册关心的
+            const u32 remaining = registered & ~ready;// 实际注册关心的类型，但是本次没有发生
+            u32 dispatch_events = ready;// 重新把关心但本次没有发生的，重新ctl上去，这是ET模式的关键，ET是边缘触发，所以处理一次，就要重新注册，这样才不会漏触发
+            if (!updateInterest(*context, remaining))// 如果注册关心的事件这次都发生了，那就del，下次再addEvent加入，避免ET模式下没读完数据，下次就不触发了
+            {
+                dispatch_events = registered;
+                context->events = 0U;
+                context->advanceGeneration();
+            }
+            if (dispatch_events & static_cast<u32>(Event::READ))
+            {
+                read_context = takeEvent(*context, Event::READ);
+                ++triggered;
+            }
+            if (dispatch_events & static_cast<u32>(Event::WRITE))
+            {
+                read_context = takeEvent(*context, Event::WRITE);
+                ++triggered;
+            }  
+        }
+        m_pendingEventCount.fetch_add(triggered, std::memory_order_acq_rel);
+        dispatch(std::move(read_context));
+        dispatch(std::move(write_context));
+    }
     
 // 成员
     std::atomic<bool> m_shuttingDown{fasle};
@@ -218,5 +279,7 @@ struct IOManager::Impl
     mutable std::shared_mutex m_contextsMutex;// 管理的FdContext map，以及对应的锁
     std::unordered_map<int, std::unique_ptr<FdContext>> m_contexts;
 };// struct IOManager::Impl
+
+
 
 }// namespace pans
