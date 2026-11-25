@@ -221,7 +221,7 @@ void Scheduler::run()
     Scheduler* const previous_scheduler = t_scheduler;
     Fiber* const previous_scheduler_fiber = t_schedulerFiber;
 
-    setThis();// 把this赋值给线程局部 Scheduler，这里的作用是啥？
+    setThis();// 把this(这个this实际是构造线程的Scheduler)赋值给线程局部 Scheduler，这里的作用是啥？
 
     t_schedulerFiber = Fiber::Current();// 这里的作用是啥fiber里的那个全局赋值给这个
     const ThreadId thread_id = GetThreadId();
