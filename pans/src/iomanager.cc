@@ -16,7 +16,7 @@ constexpr int MAX_EPOLL_TIMEOUT_MS = 3000;
 constexpr std::size_t MAX_EPOLL_EVENTS = 256;
 constexpr u64 WAKE_TOKEN = MAX_U64;
 
-[[nodisacrd]] std::unordered_set<IOManager*>& GetIOManagerRegistry()
+[[nodiscard]] std::unordered_set<IOManager*>& GetIOManagerRegistry()
 {// C++11之后线程安全，就是这样一个全局静态变量
     static auto* manager = new std::unordered_set<IOManager*>;
     return *manager;
@@ -259,11 +259,11 @@ struct IOManager::Impl
             }
             if (dispatch_events & static_cast<u32>(Event::WRITE))
             {
-                read_context = takeEvent(*context, Event::WRITE);
+                write_context = takeEvent(*context, Event::WRITE);
                 ++triggered;
             }  
         }
-        m_pendingEventCount.fetch_add(triggered, std::memory_order_acq_rel);
+        m_pendingEventCount.fetch_sub(triggered, std::memory_order_acq_rel);
         dispatch(std::move(read_context));
         dispatch(std::move(write_context));
     }
@@ -308,7 +308,7 @@ struct IOManager::Impl
     }
     
 // 成员
-    std::atomic<bool> m_shuttingDown{fasle};
+    std::atomic<bool> m_shuttingDown{false};
     std::mutex m_mutex;
     std::unordered_map<u64, std::function<void()>> m_waitCancellations;
     u64 m_nextWaitRegistration{0};
@@ -419,7 +419,7 @@ bool IOManager::delEvent(int fd, Event event)// 直接移除，不执行
     {
         return false;
     }
-    [[maybe_unused]] Impl::EventContext discared;
+    [[maybe_unused]] Impl::EventContext discarded;
     {
         std::lock_guard lock(context->mutex);
         const u32 event_mask = static_cast<u32>(event);
@@ -431,7 +431,7 @@ bool IOManager::delEvent(int fd, Event event)// 直接移除，不执行
         {
             return false;
         }
-        discared = m_impl->takeEvent(*context, event);
+        discarded = m_impl->takeEvent(*context, event);
     }// 延长生命周期到锁外，然后这里其实内部一直都是移动语义，返回值也会优先尝试移动
     m_impl->m_pendingEventCount.fetch_sub(1, std::memory_order_acq_rel);
     return true;
