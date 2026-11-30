@@ -51,6 +51,27 @@ private:
     std::atomic<bool> m_closed{false};
 };// class FdCtx
 
+class PANS_API FdManager final : public Singleton<FdManager>
+{
+    friend class Singleton<FdManager>;
+public:
+    FdManager(const FdManager&) = delete;
+    FdManager& operator=(const FdManager&) = delete;
+    FdManager(FdManager&&) = delete;
+    FdManager& operator=(FdManager&&) = delete;
+
+    [[nodiscard]] FdCtx::ptr get(int fd, bool auto_create = false);
+    void del(int fd);
+    void close(int fd);
+    [[nodiscard]] std::vector<FdCtx::ptr> getAll() const;
+
+private:// 所以外部的使用完全就是通过Singleton<FdManager>来使用的，因为只有它才能构造
+    FdManager() = default;
+    ~FdManager() = default;
+private:
+    mutable std::shared_mutex m_mutex;
+    std::unordered_map<int, FdCtx::ptr> m_contexts;
+};// class FdManager
 
 }//namespace pans
 
