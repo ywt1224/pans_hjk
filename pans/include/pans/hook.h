@@ -20,10 +20,10 @@ PANS_API void SetHookEnable(bool enabled) noexcept;
 
 } // namespace pans
 
-extern "C" {
-
+extern "C" {// 这里都是一些函数指针的变量
+// 至于.cc文件当中覆盖实现的，只需要包含原函数的头文件去使用即可，链接器最后会找到我们这里的重载实现
 using sleep_fun = unsigned int (*)(unsigned int);
-extern PANS_API sleep_fun sleep_f;
+extern PANS_API sleep_fun sleep_f;// 这些就只是导出变量的声明，注意哦，这里都只是些函数指针的变量
 
 using usleep_fun = int (*)(useconds_t);
 extern PANS_API usleep_fun usleep_f;
