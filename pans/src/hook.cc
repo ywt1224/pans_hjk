@@ -358,6 +358,14 @@ SleepResult WaitForTimer(Timer::Duration duration) noexcept
 
 }// namespace
 
+bool IsHookEnable() noexcept
+{
+    return t_hook_enable;
+}
 
+void SetHookEnable(bool flag) noexcept
+{
+    t_hook_enable = flag;
+}
 
 }// namespace pans
