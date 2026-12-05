@@ -306,7 +306,58 @@ retry:
     }
     return -1;
 }
+
+enum class SleepResult : s8
+{
+    READY = 0,
+    CANCELED = 1,
+    FAILED = 2
+};// enum class SleepResult
     
+SleepResult WaitForTimer(Timer::Duration duration) noexcept
+{// 这个就是对WaitForEvent的简写版，就只有定时任务监听，旧简单很多，其它逻辑都是一样的
+    try
+    {
+        IOManager* iom = IOManager::GetThis();// 这是为了给后面的WaitState使用的
+        Fiber::ptr fiber = Fiber::GetThis();
+        if (!iom || !fiber || fiber->getState() != Fiber::State::EXEC)
+        {
+            return SleepResult::FAILED;
+        }
+        auto tinfo = std::make_shared<WaitState>();
+        tinfo->iom = iom;
+        tinfo->fiber = std::move(fiber);
+        WaitRegistration registration(*iom, tinfo);// 这就是注册一次取消回调嘛
+        if (!registration)
+        {
+            errno = ECANCELED;
+            return SleepResult::CANCELED;
+        }
+        Timer::ptr timer = iom->addTimer(duration, [tinfo](){
+            if (tinfo->claim(tinfo->iom->isShuttingDown() ? ECANCELED : WaitState::READY))
+            {
+                tinfo->schedule();
+            }
+        });
+        tinfo->arm();
+        Fiber::YieldToHold(Fiber::WaitReason::Timer);
+        (void)timer->cancel();
+        int ret = tinfo->outcome.load(std::memory_order_acquire);
+        if (ret == WaitState::READY)
+        {
+            SleepResult::READY;// 这个才是正常延后处理IO的常规返回
+        }
+        errno = ret == WaitState::PENDING ? ECANCELED : ret;
+    }
+    catch(...)
+    {
+        errno = IOManager::GetThis()->isShuttingDown() ? ECANCELED : EIO;
+    }
+    return SleepResult::CANCELED;
+}
+
 }// namespace
+
+
 
 }// namespace pans
