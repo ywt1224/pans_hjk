@@ -243,6 +243,70 @@ int WaitForEvent(int fd, IOManager::Event event, u64 timeout_ms,
     return -1;
 }
 
+template <typename OriginFun, typename... Args>
+static ssize_t DoIO(int fd, OriginFun fun, IOManager::Event event, 
+                    int timeout_so, Args&&... args) noexcept
+{
+    if (!HookRuntimeAvailable())
+    {
+        return fun(fd, std::forward<Args>(args)...);
+    }
+    
+    try
+    {
+        FdCtx::ptr ctx = FdManager::Instance().get(fd, true);
+        if (!ctx || !ctx->isSocket() || ctx->getUserNonBlock())
+        {// 这个就相当于是，只要用户自己本身对fd对应的socket设置了非阻塞，那就直接执行返回，因为用户有自己的设置需求
+            return fun(fd, std::forward<Args>(args)...);
+        }
+        IOManager* iom = IOManager::GetThis();// 返回这个指定类型的超时时间
+        const u64 timeout_ms = ctx->getTimeout(timeout_so);
+        const bool reading = event == IOManager::Event::READ;//下面这两句，就是为了防止那个fd关闭后复用导致的新事件触发的旧回调
+        const u64 epoch = ctx->getCancelEpoch(reading);
+retry:
+        if (iom->isShuttingDown())
+        {
+            errno = ECANCELED;
+            return -1;
+        }
+        if (ctx->isClose())
+        {
+            errno = EBADF;
+            return -1;
+        }
+        if (ctx->getCancelEpoch(reading) != epoch)
+        {// 这个cancelEpoch就用在了这里，外部调用FdCtx::cancelWait时，就会导致自增
+            errno = ECANCELED;// 从而这里就会检查一致，不一致，那就报错返回
+            return -1;
+        }
+        ssize_t n = 0;
+        do// 尝试执行一次IO
+        {
+            n = fun(fd, std::forward<Args>(args)...);
+        }// 这就是防止操作，被信号中断的错误，反正需要完整的执行一次操作
+        while(n == -1 && errno == EINTR);
+
+        if (n == -1 && (errno == EAGAIN || errno == EWOULDBLOCK))
+        {// 这种情况就是对非阻塞未完成时，就把这个加入到事件监听，事件触发时，再进行未完成的操作
+            if (WaitForEvent(fd, event, timeout_ms, ctx, epoch) != 0)
+            {// 这个就是把本线程正在执行的fiber加入到事件监听当中
+                return -1;
+            }
+            goto retry;
+        }// 事件再次触发被切换回这个协程时，就走后续goto retry执行流，然后正常完成IO，就return n
+        return n;
+    }
+    catch(const std::bad_alloc&)
+    {
+        errno = ENOMEM;
+    }
+    catch(...)
+    {
+        errno = EIO;
+    }
+    return -1;
+}
+    
 }// namespace
 
 }// namespace pans
