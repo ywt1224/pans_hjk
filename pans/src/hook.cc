@@ -391,7 +391,7 @@ unsigned int sleep(unsigned int seconds)// 比如切换回run主循环体
     if (ret == pans::SleepResult::CANCELED)
     {// 如果是返回的被取消的语义，就返回距目标休眠时间还剩多少时间
         const auto elapsed = std::chrono::duration_cast<std::chrono::seconds>(std::chrono::steady_clock::now() - started).count();
-        return static_cast<u64>(elapsed) >= seconds ? 0 : static_cast<unsigned int>(elapsed);
+        return static_cast<u64>(elapsed) >= seconds ? 0 : seconds - static_cast<unsigned int>(elapsed);
     }
     return sleep_f(seconds);
 }
@@ -414,9 +414,9 @@ int usleep(useconds_t usec)
     }
     return usleep_f(usec);
 }
-
+// POSIX要求的是，返回时，剩余时间回填进入rem参数，一个秒级单位，一个纳秒级单位
 int nanosleep(const struct timespec* req, struct timespec* rem)
-{// 一个参数存的是秒为单位，另一个是纳米级单位的时间
+{// 第一个参数存的是需要睡眠的时间，另一个参数是输出参数代表还剩多少时长没睡
     if(!pans::HookRuntimeAvailable() || req == nullptr || req->tv_sec < 0 || req->tv_nsec < 0 || req->tv_nsec >= 1000000000L)
     {
         return nanosleep_f(req, rem);
