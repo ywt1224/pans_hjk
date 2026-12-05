@@ -194,7 +194,7 @@ int WaitForEvent(int fd, IOManager::Event event, u64 timeout_ms,
             try
             {
                 timer = iom->addTimer(timeout_ms, [tinfo, fd, event](){
-                    if (!tinfo->claim(ETIMEDOUT))
+                    if (!tinfo->claim(ETIMEDOUT))// 只有第一次claim才会成功，后续都不会成功
                     {
                         return;
                     }
@@ -447,5 +447,363 @@ int nanosleep(const struct timespec* req, struct timespec* rem)
     }
     return nanosleep_f(req, rem);
 }
+// 在FdCtx::ptr构造指向对象FdCtx时，就会设置fd为非阻塞，所以实现起来也很简单就是直接创建fd(默认非阻塞)，然后通过单例FdManager返回对应的指针即可
+int socket(int domain, int type, int protocol) noexcept
+{// 这个改造的语义，就是返回一个保存在FdCtx容器中的FdCtx::ptr
+    if (!pans::HookRuntimeAvailable())
+    {
+        return socket_f(domain, type, protocol);
+    }
+    int fd = socket_f(domain, type, protocol);
+    if (fd == -1)
+    {
+        return fd;
+    }
+    (void)pans::GetFdContext(fd, true);
+    return fd;// 在上面构造FdCtx::ptr就会构造FdCtx，就会设置fd非阻塞，这时的状态就会是userNonBlock = false;
+}
+
+int socketpair(int domain, int type, int protocol, int sv[2]) noexcept
+{// 这个和上面hook-socket是一样的，就只是这里把pair的两个socket都获得FdCtx::ptr
+    if (!pans::HookRuntimeAvailable())
+    {
+        return socketpair_f(domain, type, protocol, sv);
+    }
+    int ret = socketpair_f(domain, type, protocol, sv);
+    if (ret == 0)// 那你这里怎么不检查错误返回了
+    {
+        (void)pans::GetFdContext(sv[0], true);
+        (void)pans::GetFdContext(sv[1], true);
+    }
+    return ret;
+}
+
+int connect(int sockfd, const struct sockaddr* addr, socklen_t addrlen)
+{// 这个主要就是从配置模块读取超时时间，然后实现是调用connect_with_timeout
+    static std::once_flag once;
+    try
+    {
+        std::call_once(once, [](){
+            auto config = pans::Config::Lookup<int>("tcp.connect.timeout", 5000, "TCP connect timeout(ms)");
+            if (!config)
+            {
+                return;
+            }
+            int timeout = config->getValue();
+            pans::s_connect_timeout.store(timeout < 0 ? INVALID64 :
+                                          static_cast<u64>(timeout), std::memory_order_release);
+            config->addListener([](const int&, const int& new_val){
+                pans::s_connect_timeout.store(new_va < 0 ? INVALID64 : static_cast<u64>(new_val),std::memory_order_release);
+            });
+        });
+    }
+    catch(...)
+    {}
+    return connect_with_timeout(sockfd, addr, addrlen, pans::s_connect_timeout.load(std::memory_order_acquire));
+}
+
+int accept(int s, struct sockaddr* addr, socklen_t* addrlen)
+{// 这个就完全交给DoIO去做，然后这里hook-改造之下还要加入到FdManager中管理
+    int fd = pans::DoIO(s, accept_f, pans::IOManager::Event::READ, SO_RCVTIMEO, addr, addrlen);
+    if (fd >= 0 && pans::HookRuntimeAvailable())
+    {
+        (void)pans::GetFdContext(fd, true);
+    }
+    return fd;
+}
+
+ssize_t read(int fd, void* buf, size_t count)
+{
+    return pans::DoIO(fd, read_f, pans::IOManager::Event::READ, SO_RCVTIMEO, buf, count);
+}
+
+ssize_t readv(int fd, const struct iovec* iov, int iovcnt)
+{
+    return pans::DoIO(fd, readv_f, pans::IOManager::Event::READ, SO_RCVTIMEO, iov, iovcnt);
+}
+
+ssize_t recv(int sockfd, void* buf, size_t len, int flags)
+{
+    return pans::DoIO(sockfd, recv_f, pans::IOManager::Event::READ, SO_RCVTIMEO, buf, len, flags);
+}
+
+ssize_t recvfrom(int sockfd, void* buf, size_t len, int flags, struct sockaddr* src_addr, socklen_t* addrlen)
+{
+    return pans::DoIO(sockfd, recvfrom_f, pans::IOManager::Event::READ, SO_RCVTIMEO, buf, len, flags, src_addr, addrlen);
+}
+
+ssize_t recvmsg(int sockfd, struct msghdr* msg, int flags)
+{
+    return pans::DoIO(sockfd, recvmsg_f, pans::IOManager::Event::READ, SO_RCVTIMEO, msg, flags);
+}
+
+int recvmmsg(int sockfd, struct mmsghdr* msgvec, unsigned int vlen, int flags, struct timespec* timeout)
+{
+    return pans::DoIO(sockfd, recvmmsg_f, pans::IOManager::Event::READ, SO_RCVTIMEO, msgvec, vlen, flags, timeout);
+}
+
+ssize_t write(int fd, const void* buf, size_t count)
+{
+    return pans::DoIO(fd, write_f, pans::IOManager::Event::WRITE, SO_SNDTIMEO, buf, count);
+}
+
+ssize_t writev(int fd, const struct iovec* iov, int iovcnt)
+{
+    return pans::DoIO(fd, writev_f, pans::IOManager::Event::WRITE, SO_SNDTIMEO, iov, iovcnt);
+}
+
+ssize_t send(int s, const void* msg, size_t len, int flags)
+{
+    return pans::DoIO(s, send_f, pans::IOManager::Event::WRITE, SO_SNDTIMEO, msg, len, flags);
+}
+
+ssize_t sendto(int s, const void* msg, size_t len, int flags, const struct sockaddr* to, socklen_t tolen)
+{
+    return pans::DoIO(s, sendto_f, pans::IOManager::Event::WRITE, SO_SNDTIMEO, msg, len, flags, to, tolen);
+}
+
+ssize_t sendmsg(int s, const struct msghdr* msg, int flags)
+{
+    return pans::DoIO(s, sendmsg_f, pans::IOManager::Event::WRITE, SO_SNDTIMEO, msg, flags);
+}
+
+int close(int fd)
+{// 就是清理所有与fd有关的容器咯，一个就是它本身也就是FdManager
+    try// 还有一个就是IOManager的FdContext
+    {
+        pans::FdCtx::ptr ctx = pans::FdManager::Instance().get(fd);
+        if (ctx)
+        {
+            ctx->markClosed();
+            (void)pans::IOManager::CancelFdAcrossManagers(fd);
+        }
+        pans::FdManager::Instance().close(fd);
+    }
+    catch(...)
+    {}
+    return close_f(fd);
+}
+
+int fcntl(int fd, int cmd, ...)
+{// 其实主要就是cmd为：F_SETFL 和 F_GETFL 两种情况，然后额外加入的就是我们这里不管用户是什么都是非阻塞
+    va_list va;// 然后 F_GETFL 返回的时候，就要考虑 去掉 我们额外加上的非阻塞的状态，才能返回
+    va_start(va, cmd);
+    switch(cmd)
+    {
+    case F_SETFL:
+    {
+        int arg = va_arg(va, int);
+        va_end(va);
+        pans::FdCtx::ptr ctx = pans::GetFdContext(fd, pans::HookRuntimeAvailable());
+        if(!ctx || ctx->isClose() || !ctx->isSocket())
+        {
+            return fcntl_f(fd, cmd, arg);
+        }// 下面要做的就是不管什么，都设置成非阻塞，然后userNonBlock记录用户的设置
+        const bool user_nonblock = (arg & O_NONBLOCK) != 0;
+        arg |= O_NONBLOCK;
+        int ret = fcntl_f(fd, cmd, arg);
+        if(ret == 0)
+        {
+            ctx->setUserNonBlock(user_nonblock);
+        }
+        return ret;
+    }  
+    case F_GETFL:
+    {// get的话，就是要注意因为我们是强制设置的非阻塞，所以得去除掉这个影响
+        va_end(va);
+        int arg = fcntl_f(fd, cmd);
+        pans::FdCtx::ptr ctx = pans::GetFdContext(fd);
+        if(arg < 0 || !ctx || ctx->isClose() || !ctx->isSocket())
+        {
+            return arg;
+        }
+        if(ctx->getUserNonBlock())
+        {
+            return arg | O_NONBLOCK;
+        }
+        return arg & ~O_NONBLOCK;
+    }
+    case F_DUPFD:
+#ifdef F_DUPFD_CLOEXEC
+    case F_DUPFD_CLOEXEC:
+#endif
+    case F_SETFD:
+    case F_SETOWN:
+    case F_SETSIG:
+    case F_SETLEASE:
+    case F_NOTIFY:
+#ifdef F_SETPIPE_SZ
+    case F_SETPIPE_SZ:
+#endif
+#ifdef F_ADD_SEALS
+    case F_ADD_SEALS:
+#endif
+    {
+        int arg = va_arg(va, int);
+        va_end(va);
+        return fcntl_f(fd, cmd, arg);
+    }
+    case F_GETFD:
+    case F_GETOWN:
+    case F_GETSIG:
+    case F_GETLEASE:
+#ifdef F_GETPIPE_SZ
+    case F_GETPIPE_SZ:
+#endif
+#ifdef F_GET_SEALS
+    case F_GET_SEALS:
+#endif
+    {
+        va_end(va);
+        return fcntl_f(fd, cmd);
+    }
+    case F_SETLK:
+    case F_SETLKW:
+    case F_GETLK:
+#ifdef F_OFD_SETLK
+    case F_OFD_SETLK:
+    case F_OFD_SETLKW:
+    case F_OFD_GETLK:
+#endif
+    {
+        struct flock* arg = va_arg(va, struct flock*);
+        va_end(va);
+        return fcntl_f(fd, cmd, arg);
+    }
+#ifdef F_GETOWN_EX
+    case F_GETOWN_EX:
+    case F_SETOWN_EX:
+    {
+        struct f_owner_ex* arg = va_arg(va, struct f_owner_ex*);
+        va_end(va);
+        return fcntl_f(fd, cmd, arg);
+    }
+#endif
+    default:
+        va_end(va);
+        return fcntl_f(fd, cmd);
+    }
+}
+
+int ioctl(int fd, unsigned long request, ...)
+{// hook改造只针对非阻塞设置（不管可变参数代表什么，都设置非阻塞，然后记录用户的原始意图），其它都是原生调用
+    va_list va;
+    va_start(va, request);
+    void* arg = va_arg(va, void*);
+    va_end(va);
+    if (request == FIONBIO)
+    {// 就只对非阻塞模式的设置起作用，其它都是调用原生ioctl
+        int* requested = static_cast<int*>(arg);// 获取可变参数，记录用户是否设置非阻塞的原始意图
+        pans::FdCtx::ptr ctx = pans::GetFdContext(fd, pans::HookRuntimeAvailable());
+        if (requested != nullptr && ctx && !ctx->isClose() && ctx->isSocket()) 
+        {
+            const int nonblock = 1;
+            int ret = ioctl_f(fd, request, &nonblock);
+            if (ret == 0)
+            {
+                ctx->setUserNonBlock(*requested != 0);// 记录用户的原始意图
+            }
+            return ret;
+        }
+    }
+    return ioctl_f(fd, request, arg);
+}
+
+int getsockopt(int sockfd, int level, int optname, void* optval, socklen_t* optlen) noexcept
+{
+    return getsockopt_f(sockfd, level, optname, optval, optlen);
+}
+
+int setsockopt(int sockfd, int level, int optname, const void* optval, socklen_t optlen) noexcept
+{// 就是这个设置只是针对发送和接收的超时时间的，不能设置其它
+    int ret = setsockopt_f(sockfd, level, optname, optval, optlen);
+    if(ret != 0 || level != SOL_SOCKET || (optname != SO_RCVTIMEO && optname != SO_SNDTIMEO)
+        || optval == nullptr || optlen < sizeof(timeval))
+    {// 所以这里的有效性判断也就是判断和超时时间相关的设置
+        return ret;
+    }
+    pans::FdCtx::ptr ctx = pans::GetFdContext(sockfd, pans::HookRuntimeAvailable());
+    if (ctx)
+    {
+        const timeval* v = static_cast<const timeval*>(optval);
+        const u64 seconds = static_cast<u64>(v->tv_sec);
+        const u64 micros = static_cast<u64>(v->tv_usec);
+        u64 timeout_ms = INVALID64;
+        if(seconds != 0 || micros != 0)
+        {
+            timeout_ms = seconds > (std::numeric_limits<u64>::max() - 999U) / 1000U
+                ? std::numeric_limits<u64>::max() - 1U
+                : seconds * 1000U + (micros + 999U) / 1000U;
+        }// 你看这就是在设置对应optname类型的超时时间
+        ctx->setTimeout(optname, timeout_ms);
+    }
+    return ret;
+}
+
+int connect_with_timeout(int fd, const struct sockaddr* addr, socklen_t addrlen, u64 timeout_ms)
+{// 把对应fd，连接到 sockaddr 对应的地址上，然后就可以进行后续的发送数据，接收数据了
+    if (!pans::HookRuntimeAvailable())
+    {
+        return connect_f(fd, addr, addrlen);
+    }
+    
+    try
+    {
+        pans::FdCtx::ptr ctx = pans::FdManager::Instance().get(fd, true);
+        if (!ctx || ctx->isClose())
+        {
+            errno = EBADF;
+            return -1;
+        }
+        if (!ctx->isSocket() || ctx->getUserNonBlock())
+        {// 这里就是不走hook改造accept的逻辑
+            return connect_f(fd, addr, addrlen);
+        }
+        // 下面就是hook-改造的逻辑：非阻塞connect一次，根据返回值判断：成功就直接返回，没connect上，就加入事件监听
+        const auto epoch = ctx->getCancelEpoch(false);
+        int n = connect_f(fd, addr, addrlen);
+        if(n == 0)
+        {
+            return 0;
+        }
+        else if(n != -1 || errno != EINPROGRESS)
+        {
+            return -1;
+        }
+        int ret = pans::WaitForEvent(fd, pans::IOManager::Event::WRITE, timeout_ms, ctx, epoch);
+        if (ret != 0)
+        {
+            return -1;
+        }
+        if (ctx->getCancelEpoch(false) != epoch)
+        {
+            errno = ECANCELED;
+            return -1;
+        }// 就是尝试读取错误信息呗，没有就返回，其实有些地方还是怪怪的
+        int error = 0;
+        socklen_t len = sizeof(error);
+        if (getsockopt(fd, SOL_SOCKET, SO_ERROR, &error, &len))
+        {
+            return -1;
+        }
+        if (error != 0)
+        {
+            errno = error;
+            return -1;
+        }
+        return 0;
+    }
+    catch(const std::bad_alloc&)
+    {
+        errno = ENOMEM;
+    }
+    catch(...)
+    {
+        errno = EIO;
+    }
+    return -1;
+}
 
 }// extern "C"
+
+#undef HOOK_FUN
