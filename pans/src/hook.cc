@@ -369,3 +369,83 @@ void SetHookEnable(bool flag) noexcept
 }
 
 }// namespace pans
+
+extern "C"{
+
+#define XX(name) name ## _fun name ## _f = nullptr;
+    HOOK_FUN(XX) //就是在这里执行定义和初始化，然后在hook_int那边执行赋值
+#undef XX
+
+unsigned int sleep(unsigned int seconds)// 比如切换回run主循环体
+{// 这个重构实现的sleep-hook，就不是休眠当前线程，而是休眠当前协程，切换回调用协程，去处理其它逻辑
+    if (!pans::HookRuntimeAvailable())
+    {
+        return sleep_f(seconds);
+    }
+    const auto started = std::chrono::steady_clock::now();
+    pans::SleepResult ret = pans::WaitForTimer(std::chrono::milliseconds(static_cast<u64>(seconds) * 1000U));
+    if(ret == pans::SleepResult::READY)
+    {
+        return 0;
+    }
+    if (ret == pans::SleepResult::CANCELED)
+    {// 如果是返回的被取消的语义，就返回距目标休眠时间还剩多少时间
+        const auto elapsed = std::chrono::duration_cast<std::chrono::seconds>(std::chrono::steady_clock::now() - started).count();
+        return static_cast<u64>(elapsed) >= seconds ? 0 : static_cast<unsigned int>(elapsed);
+    }
+    return sleep_f(seconds);
+}
+
+int usleep(useconds_t usec)
+{// 就是时间参数是以微妙为单位
+    if (!pans::HookRuntimeAvailable())
+    {
+        return usleep_f(usec);
+    }
+    const auto timeout = std::chrono::milliseconds((static_cast<u64>(usec) + 999U) / 1000U);
+    pans::SleepResult ret = pans::WaitForTimer(timeout);
+    if (ret == pans::SleepResult::READY)
+    {
+        return 0;
+    }
+    else if(ret == pans::SleepResult::CANCELED)
+    {
+        return -1;
+    }
+    return usleep_f(usec);
+}
+
+int nanosleep(const struct timespec* req, struct timespec* rem)
+{// 一个参数存的是秒为单位，另一个是纳米级单位的时间
+    if(!pans::HookRuntimeAvailable() || req == nullptr || req->tv_sec < 0 || req->tv_nsec < 0 || req->tv_nsec >= 1000000000L)
+    {
+        return nanosleep_f(req, rem);
+    }// 先把两个参数转成毫秒单位的时间
+    const u64 timeout_ms = static_cast<u64>(req->tv_sec) * 1000U + (static_cast<u64>(req->tv_nsec) + 999999U) / 1000000U;
+    const auto started = std::chrono::steady_clock::now();
+    pans::SleepResult ret = pans::WaitForTimer(std::chrono::milliseconds(timeout_ms));
+    if(ret == pans::SleepResult::READY)
+    {// 这个应该就是原生nanosleep的返回作用吧
+        if(rem != nullptr)
+        {
+            rem->tv_sec = 0;
+            rem->tv_nsec = 0;
+        }
+        return 0;
+    }
+    if (ret == pans::SleepResult::CANCELED)
+    {
+        if (rem != nullptr)
+        {
+            const auto elapsed = std::chrono::steady_clock::now() - started;
+            const auto requested = std::chrono::seconds(req->tv_sec) + std::chrono::nanoseconds(req->tv_nsec);
+            const auto left = requested > elapsed ? (requested - elapsed) : decltype(requested)::zero();
+            rem->tv_sec = std::chrono::duration_cast<std::chrono::seconds>(left).count();
+            rem->tv_nsec = std::chrono::duration_cast<std::chrono::nanoseconds>(left - std::chrono::seconds(rem->tv_sec)).count();
+        }
+        return -1;
+    }
+    return nanosleep_f(req, rem);
+}
+
+}// extern "C"
