@@ -11,7 +11,7 @@
 // 这个的用处暂时也就是用在下面的hook_init，一个模板用处吧
 // 你看，这里就只是代表，想用XX()去处理这些函数，但是XX()的具体作用是什么
 // 就是在下面的hook_init中决定的
-#define HOOK_FUN(XX) \ 
+#define HOOK_FUN(XX) \
     XX(sleep)       \
     XX(usleep)      \
     XX(nanosleep)   \
@@ -345,7 +345,7 @@ SleepResult WaitForTimer(Timer::Duration duration) noexcept
         int ret = tinfo->outcome.load(std::memory_order_acquire);
         if (ret == WaitState::READY)
         {
-            SleepResult::READY;// 这个才是正常延后处理IO的常规返回
+            return SleepResult::READY;// 这个才是正常延后处理IO的常规返回
         }
         errno = ret == WaitState::PENDING ? ECANCELED : ret;
     }
@@ -493,7 +493,7 @@ int connect(int sockfd, const struct sockaddr* addr, socklen_t addrlen)
             pans::s_connect_timeout.store(timeout < 0 ? INVALID64 :
                                           static_cast<u64>(timeout), std::memory_order_release);
             config->addListener([](const int&, const int& new_val){
-                pans::s_connect_timeout.store(new_va < 0 ? INVALID64 : static_cast<u64>(new_val),std::memory_order_release);
+                pans::s_connect_timeout.store(new_val < 0 ? INVALID64 : static_cast<u64>(new_val),std::memory_order_release);
             });
         });
     }
