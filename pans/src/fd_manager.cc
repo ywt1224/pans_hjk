@@ -3,6 +3,7 @@
 #include <sys/socket.h>
 #include <sys/stat.h>
 
+#include <pans/hook.h>
 #include <pans/fd_manager.h>
 
 namespace pans {
@@ -27,7 +28,7 @@ void FdCtx::initialize() noexcept
     {
         return;
     }
-    const int flags = fcntl(m_fd, F_GETFL, 0);// 这个标记的具体含义是什么捏
+    const int flags = fcntl_f(m_fd, F_GETFL, 0);// 这个标记的具体含义是什么捏
     if (flags < 0)
     {
         m_initialized = false;
@@ -36,7 +37,7 @@ void FdCtx::initialize() noexcept
     }// 这里就是获取用户创建fd时，是否设置了非阻塞，然后设置这个用户非阻塞的标记
     const bool nonblocking = (flags & O_NONBLOCK) != 0;
     m_userNonBlock.store(nonblocking, std::memory_order_relaxed);
-    if (!nonblocking && fcntl(m_fd, F_SETFL, flags | O_NONBLOCK) != 0)
+    if (!nonblocking && fcntl_f(m_fd, F_SETFL, flags | O_NONBLOCK) != 0)
     {// 就算用户没有设置成非阻塞，这里都默认设置成非阻塞
         m_initialized = false;
         m_socket = false;

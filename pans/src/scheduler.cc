@@ -8,6 +8,7 @@
 #include <pans/logger/log.h>
 #include <pans/utils/thread_utils.h>
 #include <pans/scheduler.h>
+#include <pans/hook.h>
 
 namespace pans {
 namespace {
@@ -16,6 +17,23 @@ const LoggerPtr g_logger = PANS_LOG_NAME("system");
 // 但是这个其实构造线程做为工作协程是由外部去resume的，通过这个调度器只能控制它拥有的worker
 thread_local Scheduler* t_scheduler = nullptr;
 thread_local Fiber* t_schedulerFiber = nullptr;
+
+class HookStateGuard final
+{// 构造时保存之前是否设置Hook，然后设置Hook；析构时恢复保存的初始状态
+public:
+    HookStateGuard() noexcept
+        : m_previous(IsHookEnable())
+    {
+        SetHookEnable(true);
+    }
+    ~HookStateGuard() noexcept
+    {
+        SetHookEnable(m_previous);
+    }
+private:
+    bool m_previous;
+};// class HookStateGuard
+
 
 [[nodiscard]] std::string 
 WorkerName(const std::string& scheduler_name, std::size_t index)
@@ -218,6 +236,7 @@ void Scheduler::tickle()
 // 如果是真的一个有效任务都没有，也就是fetch时候，一直在it++，而没有retryPending标记，就进入idle表示真正的空闲
 void Scheduler::run()
 {// 在构造线程和工作子线程里这个暂存保护的情况还不一样，不知道是为了干啥？后面也实在没用到
+    HookStateGuard hook_state_guard;
     Scheduler* const previous_scheduler = t_scheduler;
     Fiber* const previous_scheduler_fiber = t_schedulerFiber;
 
