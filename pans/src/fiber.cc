@@ -79,7 +79,7 @@ Fiber::Fiber(Callback callback)
     : Fiber(std::move(callback), Options{})
 {}
 
-Fiber::Fiber(Callback callback, Options options)
+Fiber::Fiber(Callback callback, Options options)// fetch_add返回的是自增之前的旧值
     : m_impl(std::make_unique<Impl>(g_nextFiberId.fetch_add(1, std::memory_order_relaxed) + 1, options))
 {
     ValidateStackSize(options.stackSize);

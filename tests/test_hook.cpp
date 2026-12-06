@@ -13,11 +13,23 @@ const pans::LoggerPtr g_logger = PANS_LOG_NAME("system");
 
 }// namespace
 
+/**
+ * 它这个逻辑就是stop驱动构造线程resume根协程，
+ * 从而在run中消费任务，执行第一个任务Fiber的时候，先取到sleep 1，
+ * 然后sleep-hook就，并构造定时任务，切换回run协程
+ * 取第二个任务Fiber，执行sleep3，
+ * 并构造定时任务，切换回run协程
+ * 这时任务列表空了，就进入IOManager::idle
+ * 这里就会去查找过期的Timer，就会去执行了，
+ * 这里可以在listExpiredCb中加打印看到，确实是进入了的
+ * 这个逻辑还挺好
+ * 
+ */
 void test_sleep()
-{
+{// 
     LOG_INFO << "--------------------";
     pans::IOManager iom(1, true, "main");// 启用use_caller模式，由stop驱动构造线程消费任务
-    iom.addTask([](){
+    iom.addTask([](){// 那刚开始进去的时候就是rootFiber的
         pans::Fiber::ptr fb1 = pans::Fiber::GetThis();
         LOG_INFO << "sleep 1 start fb = " << fb1->getId();
         sleep(2);
@@ -28,7 +40,7 @@ void test_sleep()
     iom.addTask([](){
         pans::Fiber::ptr fb1 = pans::Fiber::GetThis();
         LOG_INFO << "sleep 3 start fb = " << fb1->getId();
-        sleep(3);
+        sleep(3);// 这里切换回
         pans::Fiber::ptr fb2 = pans::Fiber::GetThis();
         LOG_INFO << "sleep 4 start fb = " << fb2->getId();
     });
