@@ -32,7 +32,7 @@ public:
 
     virtual ~Address() noexcept = default;
 
-    [[nodisacrd]] int getFamily() const noexcept;
+    [[nodiscard]] int getFamily() const noexcept;
     [[nodiscard]] virtual const sockaddr* getAddr() const noexcept = 0;
     [[nodiscard]] virtual sockaddr* getAddr() noexcept = 0;
     [[nodiscard]] virtual socklen_t getAddrLen() const noexcept = 0;
@@ -67,7 +67,7 @@ public:
 
     [[nodiscard]] static IPv4Address::ptr Create(const char* address, u16 port = 0);
 
-    IPv4Address(const sockaddr_in* address) noexcept;
+    IPv4Address(const sockaddr_in& address) noexcept;
     IPv4Address(u32 address = INADDR_ANY, u16 port = 0) noexcept;
 
     [[nodiscard]] const sockaddr* getAddr() const noexcept override;
