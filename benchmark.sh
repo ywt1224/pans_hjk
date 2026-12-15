@@ -6,7 +6,7 @@ TARGET_URL=${1:-"http://127.0.0.1:6666"}
 # 每次压测持续时间
 DURATION="20s"
 # 固定 wrk 线程数为 4，避免抢占过多 CPU 资源影响服务端
-THREADS=4
+THREADS=2
 # 压测连接数配置
 START_CONN=100
 MAX_CONN=2000

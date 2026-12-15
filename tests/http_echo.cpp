@@ -149,7 +149,7 @@ int main() {
 
     // ⚠️ 假设 IOManager 构造函数签名是 (threads, use_caller, name)
     // 若不同，按你的实现调整
-    auto io_worker     = std::make_shared<pans::IOManager>(2, false, "io");
+    auto io_worker     = std::make_shared<pans::IOManager>(4, false, "io");
     auto accept_worker = std::make_shared<pans::IOManager>(1, false, "accept");
 
     auto server = std::make_shared<HttpEchoServer>(
