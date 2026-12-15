@@ -139,7 +139,7 @@ struct IOManager::Impl
     {//注意这个是要在epoll_fd通过epoll_ctl进行操作，所以需要先确定对epoll得操作类型
         const int operation = context.events == 0U ? EPOLL_CTL_ADD : (new_events == 0U ? EPOLL_CTL_DEL : EPOLL_CTL_MOD);
         epoll_event event{};
-        event.events = EPOLLET | EPOLLEXCLUSIVE;
+        event.events = EPOLLET;
         if (new_events & static_cast<u32>(Event::READ))
         {// 这些个逻辑分支，到底是怎么判断的呢，就是外部传入的这个参数，都是按位操作吗
             event.events |= EPOLLIN;
