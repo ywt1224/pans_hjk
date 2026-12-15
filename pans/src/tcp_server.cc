@@ -38,13 +38,13 @@ bool TcpServer::bind(const Address::ptr& addr) {
 }
 
 void TcpServer::startAccept(Socket::ptr sock) {
-    while (!m_isStop.load()) {
-        Socket::ptr client = sock->accept();
+    while (!m_isStop.load()) {// 每一次恢复执行这个fiber，都会把全连接队列的取空
+        Socket::ptr client = sock->accept();// 在这里把accept的fd挂载到全局的FdManager之上
         if (client) {
             if (m_recvTimeout > 0) {
                 client->setRecvTimeout(m_recvTimeout);
             } else {
-                client->setRecvTimeout(0);   // 0 表示不超时
+                client->setRecvTimeout(0);// 0 表示不超时
             }
             m_ioWorker->addTask(std::bind(&TcpServer::handleClient,
                                            shared_from_this(), client));

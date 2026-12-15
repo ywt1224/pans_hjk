@@ -174,10 +174,10 @@ int WaitForEvent(int fd, IOManager::Event event, u64 timeout_ms,
             errno = ECANCELED;
             return -1;
         }
-        int ret = iom->addEvent(fd, event, [tinfo](){
+        int ret = iom->addEvent(fd, event, [tinfo](){// 在这里挂载到epoll之上，并注册事件对应的处理，也就是这里的Lambda
             if(tinfo->claim(tinfo->iom->isShuttingDown() ? ECANCELED : WaitState::READY))
             {
-                tinfo->schedule();
+                tinfo->schedule();// 它其实就是把本线程对应的fiber重新入任务队列
             }
         });
         if (ret != 0)
