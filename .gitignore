@@ -24,3 +24,5 @@ lib
 third_party/output
 
 .vscode
+
+*.csv
