@@ -34,7 +34,7 @@ Socket::Socket(int family, int type, int protocol) noexcept
 }
 
 Socket::~Socket() noexcept {
-    close();
+    (void)close();
 }
 
 s64 Socket::getSendTimeout() const {
@@ -46,7 +46,7 @@ s64 Socket::getSendTimeout() const {
 
 void Socket::setSendTimeout(s64 milliseconds) {
     struct timeval tv{ int(milliseconds / 1000), int(milliseconds % 1000 * 1000) };
-    setOption(SOL_SOCKET, SO_SNDTIMEO, tv);
+    (void)setOption(SOL_SOCKET, SO_SNDTIMEO, tv);
 }
 
 s64 Socket::getRecvTimeout() const {
@@ -57,7 +57,7 @@ s64 Socket::getRecvTimeout() const {
 
 void Socket::setRecvTimeout(s64 milliseconds) {
     struct timeval tv{ int(milliseconds / 1000), int(milliseconds % 1000 * 1000) };
-    setOption(SOL_SOCKET, SO_RCVTIMEO, tv);
+    (void)setOption(SOL_SOCKET, SO_RCVTIMEO, tv);
 }
 
 bool Socket::getOption(int level, int option, void* value, socklen_t* length) const {
@@ -104,9 +104,9 @@ bool Socket::newSock() {
 
 void Socket::initSock() {
     int val = 1;
-    setOption(SOL_SOCKET, SO_REUSEADDR, val);
+    (void)setOption(SOL_SOCKET, SO_REUSEADDR, val);
     if (m_type == SOCK_STREAM) {
-        setOption(IPPROTO_TCP, TCP_NODELAY, val);
+        (void)setOption(IPPROTO_TCP, TCP_NODELAY, val);
     }
 }
 
@@ -116,8 +116,8 @@ bool Socket::init(int fd) {
         m_sock = fd;
         m_connected = true;
         initSock();
-        getLocalAddress();
-        getRemoteAddress();
+        (void)getLocalAddress();
+        (void)getRemoteAddress();
         return true;
     }
     return false;

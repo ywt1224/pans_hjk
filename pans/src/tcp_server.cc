@@ -70,8 +70,8 @@ void TcpServer::stop() {
     auto self = shared_from_this();
     m_acceptWorker->addTask([this, self]() {
         for (auto& sock : m_socks) {
-            sock->cancelAll();
-            sock->close();
+            (void)sock->cancelAll();
+            (void)sock->close();
         }
         m_socks.clear();
     });
