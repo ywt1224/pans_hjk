@@ -8,11 +8,11 @@ DURATION="15s"
 # 固定 wrk 线程数为 4，避免抢占过多 CPU 资源影响服务端
 THREADS=2
 # 压测连接数配置
-START_CONN=2000
+START_CONN=100
 MAX_CONN=4000
 STEP=100
 # 结果保存文件
-OUTPUT_FILE="benchmark_summary-wrk2-C2000-4000.csv"
+OUTPUT_FILE="benchmark_summary-wrk2-C100-4000.csv"
 
 # --- 检查依赖 ---
 if ! command -v wrk &> /dev/null; then
